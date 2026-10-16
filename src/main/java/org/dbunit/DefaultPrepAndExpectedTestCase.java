@@ -792,7 +792,10 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * setupData() and verifyData() for this test's lifecycle, then closes it,
      * unless {@link #isCloseConnectionAfterTest()} is false or databaseTester's
      * or this instance's own operation listener is
-     * {@link IOperationListener#NO_OP_OPERATION_LISTENER}. See #800.
+     * {@link IOperationListener#NO_OP_OPERATION_LISTENER}. See #800. A failure
+     * of the tear down operation, an {@link Error} such as an
+     * {@link AssertionError} included, releases the connection the same way
+     * and propagates unchanged.
      */
     @Override
     public void cleanupData() throws Exception
@@ -829,11 +832,11 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             reusableTester.onTearDown();
             log.debug("cleanupData: Clean up done");
             closeReusableConnection();
-        } catch (final Exception e)
+        } catch (final Throwable t)
         {
-            log.error("cleanupData: Exception:", e);
-            closeReusableConnectionSuppressing(e);
-            throw e;
+            log.error("cleanupData: Exception:", t);
+            closeReusableConnectionSuppressing(t);
+            throw t;
         }
     }
 
