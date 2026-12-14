@@ -37,6 +37,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.platform.testkit.engine.EngineTestKit;
 
 /**
@@ -82,6 +83,39 @@ class DbUnitExtensionLifecycleTest {
         assertThat(FailingSetupSample.CALL_LOG)
                 .as("The test method must not run and onTearDown() must still be called"
                         + " when onSetup() throws.")
+                .containsExactly("onTearDown");
+    }
+
+    @Test
+    void testBeforeAndAfterTestExecution_extensionRegisteredTwice_runsSetupAndTeardownOnce() {
+        RegisteredTwiceSample.CALL_LOG.clear();
+
+        EngineTestKit.engine("junit-jupiter")
+                .selectors(selectClass(RegisteredTwiceSample.class))
+                .execute()
+                .testEvents()
+                .assertStatistics(stats -> stats.started(1).succeeded(1));
+
+        assertThat(RegisteredTwiceSample.CALL_LOG)
+                .as("A test class that registers DbUnitExtension with @ExtendWith and with a"
+                        + " @RegisterExtension field must run onSetup() and onTearDown() once.")
+                .containsExactly("onSetup", "test", "onTearDown");
+    }
+
+    @Test
+    void testBeforeTestExecution_extensionRegisteredTwiceAndOnSetupFails_onTearDownCalledOnce() {
+        RegisteredTwiceFailingSetupSample.CALL_LOG.clear();
+
+        EngineTestKit.engine("junit-jupiter")
+                .selectors(selectClass(RegisteredTwiceFailingSetupSample.class))
+                .execute()
+                .testEvents()
+                .assertStatistics(stats -> stats.started(1).failed(1));
+
+        assertThat(RegisteredTwiceFailingSetupSample.CALL_LOG)
+                .as("When onSetup() throws, the test method must not run and onTearDown() must"
+                        + " run once, however many times the test class registers"
+                        + " DbUnitExtension.")
                 .containsExactly("onTearDown");
     }
 
@@ -140,6 +174,45 @@ class DbUnitExtensionLifecycleTest {
     @ExtendWith(DbUnitExtension.class)
     static class FailingSetupSample {
         static final List<String> CALL_LOG = Collections.synchronizedList(new ArrayList<>());
+        IDatabaseTester databaseTester = new CallLoggingTester(CALL_LOG, true);
+
+        @Test
+        void testThatNeverRuns() {
+            CALL_LOG.add("test");
+            fail("test method must not run when onSetup() throws");
+        }
+    }
+
+    /**
+     * Sample test class that registers {@link DbUnitExtension} twice, with {@code @ExtendWith}
+     * and with a {@code @RegisterExtension} field, so JUnit Jupiter calls two instances of it.
+     */
+    @ExtendWith(DbUnitExtension.class)
+    static class RegisteredTwiceSample {
+        static final List<String> CALL_LOG = Collections.synchronizedList(new ArrayList<>());
+
+        @RegisterExtension
+        static DbUnitExtension dbUnitExtension = new DbUnitExtension();
+
+        IDatabaseTester databaseTester = new CallLoggingTester(CALL_LOG);
+
+        @Test
+        void testRunsOnce() {
+            CALL_LOG.add("test");
+        }
+    }
+
+    /**
+     * Sample test class that registers {@link DbUnitExtension} twice and whose
+     * {@link IDatabaseTester} fails during {@code onSetup()}.
+     */
+    @ExtendWith(DbUnitExtension.class)
+    static class RegisteredTwiceFailingSetupSample {
+        static final List<String> CALL_LOG = Collections.synchronizedList(new ArrayList<>());
+
+        @RegisterExtension
+        static DbUnitExtension dbUnitExtension = new DbUnitExtension();
+
         IDatabaseTester databaseTester = new CallLoggingTester(CALL_LOG, true);
 
         @Test

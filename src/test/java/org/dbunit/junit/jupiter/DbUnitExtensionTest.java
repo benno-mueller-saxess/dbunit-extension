@@ -185,7 +185,7 @@ class DbUnitExtensionTest {
     @Test
     void testAfterTestExecution_storedTesterPresent_callsOnTearDown() throws Exception {
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
-        when(store.get("databaseTester", IDatabaseTester.class)).thenReturn(databaseTester);
+        when(store.remove("databaseTester", IDatabaseTester.class)).thenReturn(databaseTester);
 
         extension.afterTestExecution(context);
 
@@ -195,7 +195,7 @@ class DbUnitExtensionTest {
     @Test
     void testAfterTestExecution_noStoredTester_doesNotCallOnTearDown() throws Exception {
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
-        when(store.get("databaseTester", IDatabaseTester.class)).thenReturn(null);
+        when(store.remove("databaseTester", IDatabaseTester.class)).thenReturn(null);
 
         extension.afterTestExecution(context);
 
@@ -205,7 +205,7 @@ class DbUnitExtensionTest {
     @Test
     void testAfterTestExecution_onTearDownThrows_propagatesException() throws Exception {
         when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
-        when(store.get("databaseTester", IDatabaseTester.class)).thenReturn(databaseTester);
+        when(store.remove("databaseTester", IDatabaseTester.class)).thenReturn(databaseTester);
         final Exception cause = new Exception("database teardown failed");
         doThrow(cause).when(databaseTester).onTearDown();
 

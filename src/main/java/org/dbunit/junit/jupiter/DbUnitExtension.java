@@ -61,6 +61,12 @@ import org.slf4j.LoggerFactory;
  * }
  * }</pre>
  *
+ * <p>A test class that registers the extension more than once, such as with
+ * {@code @ExtendWith} and with a {@code @RegisterExtension} field, still gets one
+ * {@link IDatabaseTester#onSetup()} and one {@link IDatabaseTester#onTearDown()}
+ * per test: JUnit calls every registered instance, and the instances share the
+ * tester the first one stored for the test.
+ *
  * <p><strong>Note:</strong> {@code @Nested} test classes are not supported. Field
  * discovery only scans the innermost test instance and its superclasses—not
  * enclosing class instances—since a Java nested class does not extend its
@@ -78,7 +84,8 @@ public class DbUnitExtension implements BeforeTestExecutionCallback, AfterTestEx
     private static final String TESTER_KEY = "databaseTester";
 
     /**
-     * Runs database setup before the test method executes.
+     * Runs database setup before the test method executes, unless another
+     * registered instance of this extension already ran it for this test.
      *
      * @param context The extension context for the test method.
      * @throws Exception If resolving the {@link IDatabaseTester} field or its onSetup() call fails.
@@ -86,12 +93,20 @@ public class DbUnitExtension implements BeforeTestExecutionCallback, AfterTestEx
     @Override
     public void beforeTestExecution(final ExtensionContext context) throws Exception {
         final IDatabaseTester tester = resolveTester(context);
-        context.getStore(NAMESPACE).put(TESTER_KEY, tester);
+        final ExtensionContext.Store store = context.getStore(NAMESPACE);
+        if (store.get(TESTER_KEY) != null) {
+            log.debug("beforeTestExecution: DbUnitExtension is registered more than once"
+                    + " for {}; the setup already ran", context.getUniqueId());
+            return;
+        }
+
+        store.put(TESTER_KEY, tester);
         tester.onSetup();
     }
 
     /**
-     * Runs database teardown after the test method executes.
+     * Runs database teardown after the test method executes, once per test
+     * however many times the test class registers this extension.
      *
      * @param context The extension context for the test method.
      * @throws Exception If the stored {@link IDatabaseTester}'s onTearDown() call fails.
@@ -99,7 +114,7 @@ public class DbUnitExtension implements BeforeTestExecutionCallback, AfterTestEx
     @Override
     public void afterTestExecution(final ExtensionContext context) throws Exception {
         final IDatabaseTester tester =
-                context.getStore(NAMESPACE).get(TESTER_KEY, IDatabaseTester.class);
+                context.getStore(NAMESPACE).remove(TESTER_KEY, IDatabaseTester.class);
         if (tester != null) {
             tester.onTearDown();
         }
