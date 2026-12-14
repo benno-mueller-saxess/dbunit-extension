@@ -119,6 +119,9 @@
       <action dev="jeffjensen" type="fix" issue="1066" system="github" due-to="jeffjensen">
           Fix YamlDataSet reading a dataset with SnakeYAML 1.x creating an object of any class that a global tag names, such as !!java.lang.StringBuilder, the hole behind CVE-2022-1471. YamlProducer now reads YAML's standard tags only, so it rejects a global tag on SnakeYAML 1.x as on 2.x. In a dataset that used one, such as !!java.math.BigDecimal 1.5, write the value without the tag, as the column's data type converts it.
       </action>
+      <action dev="jeffjensen" type="fix" issue="986" system="github" due-to="jeffjensen">
+          Fix DefaultPrepAndExpectedTestCase closing the connection it shares across setupData(), verifyData(), and cleanupData() after every test even when its databaseTester's operation listener is IOperationListener.NO_OP_OPERATION_LISTENER, the established signal that the connection is managed elsewhere, so that a tester over a caching connection provider or a fixed connection had its connection closed after each test unless, since 3.4.0, closeConnectionAfterTest was set to false. Before 3.4.0 the test case replaced the tester's listener with its own, and since 3.4.0 it consulted only closeConnectionAfterTest, which also stopped its own no-op listener from keeping the connection open. Either listener being the no-op listener now leaves the connection open, as closeConnectionAfterTest false does, so a caller pairing a fresh-connection tester with that listener owns closing each connection.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>

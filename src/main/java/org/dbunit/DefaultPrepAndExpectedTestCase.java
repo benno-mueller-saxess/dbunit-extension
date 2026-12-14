@@ -66,10 +66,13 @@ import org.slf4j.LoggerFactory;
  * <p>
  * If databaseTester is configured with a
  * {@link org.dbunit.database.CachingConnectionProvider} shared across test
- * methods, set {@link #setCloseConnectionAfterTest(boolean)} to false so
+ * methods, pair databaseTester with
+ * {@link IOperationListener#NO_OP_OPERATION_LISTENER}, as the provider needs
+ * anyway, or set {@link #setCloseConnectionAfterTest(boolean)} to false, so
  * cleanupData() does not close a connection other tests still expect to
  * reuse; the provider's owner is then responsible for closing it once,
- * itself, when the whole run finishes.
+ * itself, when the whole run finishes. The no-op listener as this instance's
+ * own {@link #getOperationListener()} leaves the connection open too.
  * <p>
  * The connection must be in autocommit mode. The setup and teardown
  * operations run here (CLEAN_INSERT, DELETE_ALL, ...) do not manage a
@@ -114,7 +117,9 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * Whether lookupFeatureValue() and cleanupData() close the connection
      * they are done with; false when databaseTester shares a
      * CachingConnectionProvider across test methods and this instance must
-     * not close a connection other tests still expect to reuse.
+     * not close a connection other tests still expect to reuse. The no-op
+     * operation listener leaves the connection open even when this is true,
+     * see {@link #isConnectionLeftOpen()}.
      *
      * @since 3.4.0
      */
@@ -128,7 +133,8 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     /**
      * Connection shared by setupData()/verifyData()/cleanupData() for one
      * test's lifecycle instead of each acquiring (and often closing) its own;
-     * acquired lazily on first use, closed once by cleanupData().
+     * acquired lazily on first use, closed once by cleanupData() unless it is
+     * left open for another owner (see {@link #isConnectionLeftOpen()}).
      *
      * @since 3.4.0
      */
@@ -299,7 +305,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * verifyData() and cleanupData() for the current test's lifecycle,
      * acquiring it on first use instead of a fresh connection at each step.
      * <p>
-     * When {@link #closeConnectionAfterTest} is false this connection is kept
+     * When {@link #isConnectionLeftOpen()} is true this connection is kept
      * across test methods (see {@link #closeReusableConnection()}), where the
      * connection pool or the database server can close it between tests - a
      * pool max-lifetime or reap, a bounced application context, a
@@ -308,8 +314,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * re-acquires from databaseTester - letting a
      * {@link org.dbunit.database.CachingConnectionProvider} behind it supply a
      * live replacement - rather than this instance reusing a connection every
-     * later lifecycle step would only fail on. With
-     * {@link #closeConnectionAfterTest} left at its default the connection is
+     * later lifecycle step would only fail on. Otherwise the connection is
      * closed and forgotten after each test anyway, so it is not re-checked
      * here.
      *
@@ -319,7 +324,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      */
     private IDatabaseConnection getReusableConnection() throws Exception
     {
-        if (connection != null && !closeConnectionAfterTest
+        if (connection != null && isConnectionLeftOpen()
                 && isReusableConnectionClosed())
         {
             connection = null;
@@ -402,10 +407,55 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
     }
 
     /**
+     * Returns whether this instance leaves the connection its lifecycle shares
+     * open for another owner to close: {@link #closeConnectionAfterTest} is
+     * false, or databaseTester's or this instance's own operation listener is
+     * {@link IOperationListener#NO_OP_OPERATION_LISTENER}, the established
+     * signal that the connection is managed elsewhere, as for a tester over a
+     * {@link org.dbunit.database.CachingConnectionProvider} or a fixed
+     * connection. Read each time, since the flag and both listeners can change
+     * between tests.
+     *
+     * @return True when the connection is left open for another owner.
+     * @since 3.5.4
+     */
+    private boolean isConnectionLeftOpen()
+    {
+        if (!closeConnectionAfterTest)
+        {
+            return true;
+        }
+        if (getOperationListener() == IOperationListener.NO_OP_OPERATION_LISTENER)
+        {
+            return true;
+        }
+        return getDatabaseTesterOperationListener() == IOperationListener.NO_OP_OPERATION_LISTENER;
+    }
+
+    /**
+     * Returns databaseTester's operation listener, which
+     * {@link AbstractDatabaseTester}, the base of every dbUnit tester, holds.
+     *
+     * @return The listener, or null when databaseTester is not set, is not an
+     *         {@link AbstractDatabaseTester}, or has no listener set.
+     * @since 3.5.4
+     */
+    private IOperationListener getDatabaseTesterOperationListener()
+    {
+        if (databaseTester instanceof AbstractDatabaseTester)
+        {
+            final AbstractDatabaseTester abstractDatabaseTester =
+                    (AbstractDatabaseTester) databaseTester;
+            return abstractDatabaseTester.getOperationListener();
+        }
+        return null;
+    }
+
+    /**
      * Release the connection shared by lookupFeatureValue(), setupData(),
      * verifyData() and cleanupData(), if one was acquired: closes it and
-     * forgets it when {@link #closeConnectionAfterTest} is true (the
-     * default); otherwise leaves it open and keeps the field set, so a later
+     * forgets it by default; when {@link #isConnectionLeftOpen()} is true,
+     * leaves it open and keeps the field set, so a later
      * lifecycle step's getReusableConnection() call keeps reusing it rather
      * than acquiring - and silently orphaning - another one. That later call
      * still drops the kept connection if it has since died (see
@@ -422,7 +472,7 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
             return;
         }
 
-        if (!closeConnectionAfterTest)
+        if (isConnectionLeftOpen())
         {
             // Keep the field set so this instance's own lifecycle keeps
             // reusing the same connection even without a
@@ -447,8 +497,8 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * {@link #runTest} and {@code DatabaseTestCase.tearDown(Throwable)}.
      * <p>
      * Only ever called from a lifecycle step that has already failed, so it
-     * also forgets the shared connection even when {@link #closeConnectionAfterTest}
-     * is false and {@link #closeReusableConnection()} therefore left it open: a
+     * also forgets the shared connection even when {@link #isConnectionLeftOpen()}
+     * is true and {@link #closeReusableConnection()} therefore left it open: a
      * step that just threw may have broken it, so the next
      * {@link #getReusableConnection()} re-acquires rather than reusing it. Any
      * {@link org.dbunit.database.CachingConnectionProvider} behind
@@ -669,8 +719,10 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * {@inheritDoc}
      * <p>
      * Runs the tear down operation against the connection shared with
-     * setupData() and verifyData() for this test's lifecycle, then closes it.
-     * See #800.
+     * setupData() and verifyData() for this test's lifecycle, then closes it,
+     * unless {@link #isCloseConnectionAfterTest()} is false or databaseTester's
+     * or this instance's own operation listener is
+     * {@link IOperationListener#NO_OP_OPERATION_LISTENER}. See #800.
      */
     @Override
     public void cleanupData() throws Exception
@@ -1481,8 +1533,12 @@ public class DefaultPrepAndExpectedTestCase extends DBTestCase
      * Set whether the connection lookupFeatureValue() and cleanupData() are
      * done with is closed. Default is true. Set to false when databaseTester
      * shares a {@link org.dbunit.database.CachingConnectionProvider} across
-     * test methods, so this instance does not close a connection other tests
-     * still expect to reuse.
+     * test methods with a listener other than
+     * {@link IOperationListener#NO_OP_OPERATION_LISTENER}, so this instance
+     * does not close a connection other tests still expect to reuse. With the
+     * no-op listener on databaseTester, or as this instance's own
+     * {@link #getOperationListener()}, the connection is left open even when
+     * this is true.
      *
      * @see #closeConnectionAfterTest
      *
