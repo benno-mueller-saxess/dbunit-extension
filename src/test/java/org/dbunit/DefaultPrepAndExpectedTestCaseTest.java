@@ -9,11 +9,15 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 
 import org.dbunit.assertion.DbComparisonFailure;
 import org.dbunit.assertion.DiffCollectingFailureHandler;
+import org.dbunit.assertion.comparer.value.ValueComparer;
+import org.dbunit.assertion.comparer.value.ValueComparers;
 import org.dbunit.database.DatabaseConfig;
 import org.dbunit.database.IDatabaseConnection;
 import org.dbunit.database.MockDatabaseConnection;
@@ -732,6 +736,43 @@ class DefaultPrepAndExpectedTestCaseTest
                         .as("Integer values must sort numerically, so 2 sorts before 10 on both"
                                 + " sides, not as text.")
                         .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testVerifyData_comparerKeyedInAnotherCaseThanItsColumn_comparesTheColumnWithIt()
+            throws Exception
+    {
+        final DefaultTable expectedTable = makeCreatedTable("any value");
+        final DefaultTable actualTable = makeCreatedTable("2026-12-14 10:00:00");
+        final Map<String, ValueComparer> comparers = new HashMap<>();
+        comparers.put("created", ValueComparers.isActualNotNullValueComparer);
+
+        assertThatCode(() -> tc.verifyData(expectedTable, actualTable, new String[0],
+                new String[0], null, comparers, false))
+                        .as("A comparer keyed created must compare the CREATED column, as the"
+                                + " column names of the exclude and include filters match without"
+                                + " regard to case.")
+                        .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testVerifyData_comparersKeyedByNamesDifferingOnlyInCase_throwsIllegalArgumentException()
+            throws Exception
+    {
+        final DefaultTable expectedTable = makeCreatedTable("any value");
+        final DefaultTable actualTable = makeCreatedTable("2026-12-14 10:00:00");
+        final Map<String, ValueComparer> comparers = new HashMap<>();
+        comparers.put("CREATED", ValueComparers.isActualNotNullValueComparer);
+        comparers.put("created", ValueComparers.isActualEqualToExpected);
+
+        assertThatThrownBy(() -> tc.verifyData(expectedTable, actualTable, new String[0],
+                new String[0], null, comparers, false))
+                        .as("Two comparers keyed by names that differ only in case name one"
+                                + " column, so they must be rejected instead of one silently"
+                                + " winning.")
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessageContaining("'CREATED'")
+                        .hasMessageContaining("'created'");
     }
 
     @Test
@@ -1785,6 +1826,18 @@ class DefaultPrepAndExpectedTestCaseTest
             }
             throw (Error) closeFailure;
         }
+    }
+
+    /**
+     * Makes an ACCOUNT table of one row, with the ID 1 and the given CREATED value.
+     */
+    private static DefaultTable makeCreatedTable(final String created) throws DataSetException
+    {
+        final Column[] columns =
+                {new Column("ID", DataType.INTEGER), new Column("CREATED", DataType.VARCHAR)};
+        final DefaultTable table = new DefaultTable("ACCOUNT", columns);
+        table.addRow(new Object[] {1, created});
+        return table;
     }
 
     /** Tester that hands out a new connection on every call, as a pool or a JDBC URL does. */
