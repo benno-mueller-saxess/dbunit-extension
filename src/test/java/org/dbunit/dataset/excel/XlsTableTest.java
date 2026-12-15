@@ -34,6 +34,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.TimeZone;
 
 import org.apache.poi.ss.usermodel.Cell;
@@ -266,6 +267,48 @@ public class XlsTableTest extends AbstractTableTest
         assertThat(table.getValue(1, "COLUMN0"))
                 .as("A row after the gap must still be read correctly.")
                 .isEqualTo("row1value");
+    }
+
+    @Test
+    void testGetValue_negativeNumberWithDecimalFormatInLocaleWithOwnMinusSign_returnsShownValue()
+            throws Exception
+    {
+        assertThat(negativeFormattedValueIn("sv-SE"))
+                .as("A negative number in a 0.00 cell must read as the cell shows it in a"
+                        + " locale whose minus sign is U+2212, as in English.")
+                .isEqualTo(new BigDecimal("-1.01"));
+    }
+
+    @Test
+    void testGetValue_negativeNumberWithDecimalFormatInLocaleWithOwnDigits_returnsShownValue()
+            throws Exception
+    {
+        assertThat(negativeFormattedValueIn("ar-EG"))
+                .as("A negative number in a 0.00 cell must read as the cell shows it in a"
+                        + " locale with digits of its own, as in English.")
+                .isEqualTo(new BigDecimal("-1.01"));
+    }
+
+    private static Object negativeFormattedValueIn(final String languageTag) throws Exception
+    {
+        final Workbook workbook = new HSSFWorkbook();
+        final Sheet sheet = workbook.createSheet("ACCOUNT");
+        sheet.createRow(0).createCell(0).setCellValue("BALANCE");
+        final CellStyle style = workbook.createCellStyle();
+        style.setDataFormat(workbook.createDataFormat().getFormat("0.00"));
+        final Cell cell = sheet.createRow(1).createCell(0);
+        cell.setCellValue(-1.006);
+        cell.setCellStyle(style);
+        final Locale original = Locale.getDefault(Locale.Category.FORMAT);
+        Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag(languageTag));
+        try
+        {
+            final XlsTable table = new XlsTable("ACCOUNT", sheet);
+            return table.getValue(0, "BALANCE");
+        } finally
+        {
+            Locale.setDefault(Locale.Category.FORMAT, original);
+        }
     }
 
     @Test

@@ -169,6 +169,9 @@
       <action dev="jeffjensen" type="fix" issue="1074" system="github" due-to="jeffjensen">
           Fix the site leaving out every NOTE and TIP paragraph of its pages, such as the one saying that DbUnitExtension does not support @Nested test classes. The eight notes and tips now show as plain paragraphs with a bold Note or Tip label.
       </action>
+      <action dev="jeffjensen" type="fix" issue="1075" system="github" due-to="jeffjensen">
+          Fix XlsDataSet reading a negative number in a cell with a decimal format, such as -1.006 shown as 0.00, as its raw value -1.006 instead of the -1.01 the cell shows, on Java 9 or later when the default locale writes numbers with a minus sign or digits of its own, such as sv-SE, fi-FI, nb-NO, or ar-EG. It formatted the value with that locale's number symbols, which BigDecimal cannot parse, and fell back to the raw value. The value is now formatted with ASCII symbols in every locale.
+      </action>
     </release>
     <release version="3.5.3" date="Nov 17, 2026" description="DefaultPrepAndExpectedTestCase verification fixes: line up equal rows when sorting the expected and the actual table, and list only the compared columns in a failure message">
       <action dev="robertonr" type="update" issue="994" system="github" due-to="robertonr">Make loggers static final for performance.</action>
